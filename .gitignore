@@ -1,0 +1,9 @@
+node_modules/
+out/
+*.vsix
+.DS_Store
+.dev.vars
+.dev.vars.*
+.wrangler/
+.env
+.env.*

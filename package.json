@@ -1,0 +1,241 @@
+{
+  "name": "ailockdown",
+  "displayName": "AI LockDown",
+  "description": "Lock down every AI tool in VS Code with one toggle: built-in AI, AI extensions, inline suggestions and AI terminal tools. Unlock it just as fast when you're done. Everything runs locally.",
+  "version": "1.0.0",
+  "publisher": "toarjungarg",
+  "icon": "media/icon.png",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.140.0"
+  },
+  "categories": [
+    "Education",
+    "Other"
+  ],
+  "keywords": [
+    "ai",
+    "lockdown",
+    "lock",
+    "block",
+    "disable ai",
+    "no ai",
+    "focus",
+    "copilot",
+    "academic integrity",
+    "exam",
+    "study",
+    "students"
+  ],
+  "galleryBanner": {
+    "color": "#1b1f2a",
+    "theme": "dark"
+  },
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "aiLockdown.toggle",
+        "title": "Toggle AI Lock",
+        "category": "AI LockDown",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "aiLockdown.lock",
+        "title": "Lock AI Tools",
+        "category": "AI LockDown",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "aiLockdown.lockFor",
+        "title": "Lock AI Tools for a Set Time...",
+        "category": "AI LockDown"
+      },
+      {
+        "command": "aiLockdown.unlock",
+        "title": "Unlock AI Tools",
+        "category": "AI LockDown",
+        "icon": "$(unlock)"
+      },
+      {
+        "command": "aiLockdown.showStatus",
+        "title": "Show What's Locked",
+        "category": "AI LockDown"
+      },
+      {
+        "command": "aiLockdown.blockExtension",
+        "title": "Block Another Extension...",
+        "category": "AI LockDown"
+      },
+      {
+        "command": "aiLockdown.allowExtension",
+        "title": "Never Block an Extension...",
+        "category": "AI LockDown"
+      },
+      {
+        "command": "aiLockdown.toggleWorkspaceAutoLock",
+        "title": "Lock Whenever This Workspace Opens (On/Off)",
+        "category": "AI LockDown"
+      },
+      {
+        "command": "aiLockdown.showLog",
+        "title": "Show Log",
+        "category": "AI LockDown"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "aiLockdown.lock",
+          "when": "!aiLockdown.locked"
+        },
+        {
+          "command": "aiLockdown.unlock",
+          "when": "aiLockdown.locked"
+        },
+        {
+          "command": "aiLockdown.toggleWorkspaceAutoLock",
+          "when": "workbenchState != empty"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "aiLockdown.toggle",
+        "key": "ctrl+alt+shift+l",
+        "mac": "cmd+alt+shift+l"
+      }
+    ],
+    "configuration": {
+      "title": "AI LockDown",
+      "properties": {
+        "aiLockdown.blockBuiltInAI": {
+          "type": "boolean",
+          "default": true,
+          "order": 1,
+          "markdownDescription": "Turn off VS Code's built-in AI while locked: chat, agents, the Agents window and the `copilot` terminal command."
+        },
+        "aiLockdown.blockInlineSuggestions": {
+          "type": "boolean",
+          "default": true,
+          "order": 2,
+          "markdownDescription": "Turn off inline suggestions (the grey ghost text) from every extension while locked."
+        },
+        "aiLockdown.blockExtensions": {
+          "type": "boolean",
+          "default": true,
+          "order": 3,
+          "markdownDescription": "Disable AI extensions while locked, using VS Code's own list of allowed extensions. They come back when you unlock. When this is off, AI LockDown only turns off the AI settings it knows about and AI extensions keep running."
+        },
+        "aiLockdown.detectAIExtensions": {
+          "type": "boolean",
+          "default": true,
+          "order": 4,
+          "markdownDescription": "Also block installed extensions that aren't on AI LockDown's list but describe themselves as AI tools: they're in the Marketplace's AI or Chat category, or they add their own AI models. Needs `#aiLockdown.blockExtensions#`."
+        },
+        "aiLockdown.blockTerminalTools": {
+          "type": "boolean",
+          "default": true,
+          "order": 5,
+          "markdownDescription": "Stop AI command line tools (coding agents, AI chat tools and their installers) in VS Code's terminal while locked."
+        },
+        "aiLockdown.restartExtensions": {
+          "type": "string",
+          "default": "ask",
+          "order": 6,
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "enumItemLabels": [
+            "Ask",
+            "Always",
+            "Never"
+          ],
+          "enumDescriptions": [
+            "Ask before restarting extensions when an AI extension is still running.",
+            "Restart extensions right away, so AI extensions stop (or come back) at once.",
+            "Never restart extensions. AI extensions stop (or come back) the next time VS Code starts."
+          ],
+          "markdownDescription": "What to do when you lock or unlock while an AI extension is running. Restarting extensions keeps your files and editors open."
+        },
+        "aiLockdown.allowEarlyUnlock": {
+          "type": "boolean",
+          "default": true,
+          "order": 7,
+          "markdownDescription": "Allow unlocking before a timed lock ends. When this is off, a timed lock can't be undone until its time is up. The value at the moment you lock is the one that counts."
+        },
+        "aiLockdown.confirmUnlock": {
+          "type": "boolean",
+          "default": false,
+          "order": 8,
+          "markdownDescription": "Ask \"Are you sure?\" before unlocking."
+        },
+        "aiLockdown.lockWhenOpened": {
+          "type": "boolean",
+          "default": false,
+          "order": 9,
+          "scope": "resource",
+          "markdownDescription": "Lock AI tools automatically when this folder opens. Turn it on in a folder's workspace settings (like an assignments folder) with the **AI LockDown: Lock Whenever This Workspace Opens** command. Turned on in user settings, it locks every time VS Code opens."
+        },
+        "aiLockdown.extraExtensions": {
+          "type": "array",
+          "default": [],
+          "order": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9][A-Za-z0-9_.-]*)?$",
+            "patternErrorMessage": "Use an extension ID like publisher.name, or just a publisher."
+          },
+          "markdownDescription": "More extensions to block while locked, by ID (`publisher.name`) or by publisher (`publisher`). Easier: run **AI LockDown: Block Another Extension...** and pick from a list."
+        },
+        "aiLockdown.allowedExtensions": {
+          "type": "array",
+          "default": [],
+          "order": 11,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(\\.[A-Za-z0-9][A-Za-z0-9_.-]*)?$",
+            "patternErrorMessage": "Use an extension ID like publisher.name, or just a publisher."
+          },
+          "markdownDescription": "Extensions to never block, by ID (`publisher.name`) or by publisher (`publisher`). Easier: run **AI LockDown: Never Block an Extension...** and pick from a list."
+        },
+        "aiLockdown.extraTerminalCommands": {
+          "type": "array",
+          "default": [],
+          "order": 12,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]*$",
+            "patternErrorMessage": "Use a command name only, like my-ai-tool."
+          },
+          "markdownDescription": "More terminal commands to stop while locked, by name (like `my-ai-tool`)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./tsconfig.json",
+    "test": "npm run compile && node --test \"out/test/**/*.test.js\"",
+    "test:vscode": "npm run compile && node scripts/test-vscode.mjs",
+    "test:packaged": "node scripts/test-vscode.mjs --packaged",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package --no-dependencies --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.140.0",
+    "@vscode/vsce": "4.1.0",
+    "typescript": "6.0.3"
+  }
+}
