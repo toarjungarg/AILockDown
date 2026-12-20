@@ -1,10 +1,15 @@
 // Locks and unlocks AI tools, keeps every VS Code window in step, and keeps
 // the lock in place until it's unlocked.
 //
-// Locking:   save the old values first, then change settings, block
-//            extensions and turn on the terminal guard.
+// Locking:   save the old values first (marked "lock pending"), then change
+//            settings, block extensions and turn on the terminal guard, and
+//            only then change the settings that make VS Code restart its
+//            extension host (chat.disableAIFeatures). Last of all the state
+//            is marked complete. A lock that gets cut off (the restart
+//            stops this extension mid-way) is finished the next time it starts.
 // Unlocking: mark the state "restoring" (so no window switches things back
-//            on its own), put the old values back, then mark it unlocked.
+//            on its own), put the old values back (restart-causing settings
+//            last), then mark it unlocked.
 //            An unlock that gets cut off is finished the next time VS Code opens.
 
 import * as vscode from "vscode";
@@ -14,7 +19,7 @@ import { computeBlocked, coveringRule, installedBlockedBy } from "../core/blocki
 import { deepEqual } from "../core/equal";
 import { endTime, formatRemaining } from "../core/duration";
 import { anyRuleCovers, ruleCovers } from "../core/ids";
-import { type BlockedExtension, type LockReason, type LockState, STATE_VERSION, newLockId, sameVersion, unlockedState } from "../core/state";
+import { type BlockedExtension, type LockReason, type LockState, STATE_VERSION, needsLockResume, newLockId, sameVersion, unlockedState } from "../core/state";
 import { terminalCommandCount } from "../core/terminalRules";
 import { workspaceKey } from "../core/workspaceRecord";
 import { errorText, log } from "../log";
@@ -30,6 +35,7 @@ import {
   planWorkspaceOverrides,
   restoreValues,
   settingsToLock,
+  splitRestart,
   writeLocked,
 } from "./settingsLock";
 import type { StateStore } from "./stateStore";
@@ -162,7 +168,12 @@ export class LockController implements vscode.Disposable {
           state = this.stamp(unlockedState());
           await this.store.write(state);
         }
-        await this.applyLocal(state, unlockedState());
+        if (needsLockResume(state)) {
+          log.warn("An earlier lock didn't finish (VS Code probably restarted its extensions), so AI LockDown is finishing it now.");
+          await this.completeLock(state, unlockedState(), true);
+        } else {
+          await this.applyLocal(state, unlockedState());
+        }
       }),
     );
     this.ready = true;
@@ -184,9 +195,20 @@ export class LockController implements vscode.Disposable {
 
   // --- Locking --------------------------------------------------------------
 
+  /**
+   * Locks if unlocked, unlocks if locked. The choice is made inside the queue,
+   * after earlier changes have finished, so pressing it twice quickly locks
+   * and then unlocks.
+   */
   async toggle(): Promise<LockOutcome | UnlockOutcome> {
-    const saved = await this.store.read();
-    return saved.locked ? this.unlock() : this.lock();
+    return this.exclusive(async () => {
+      const saved = await this.store.read();
+      if (!saved.locked) {
+        return this.store.whileBusy(() => this.lockNow({}));
+      }
+      const stopped = await this.askBeforeUnlock(saved, {});
+      return stopped ?? this.store.whileBusy(() => this.unlockNow({}));
+    });
   }
 
   async lock(options: LockOptions = {}): Promise<LockOutcome> {
@@ -194,6 +216,7 @@ export class LockController implements vscode.Disposable {
   }
 
   private async lockNow(options: LockOptions): Promise<LockOutcome> {
+    const problems: string[] = [];
     const now = Date.now();
     const minutes = options.minutes ?? null;
     const until = minutes !== null && minutes > 0 ? endTime(now, minutes) : null;
@@ -203,6 +226,11 @@ export class LockController implements vscode.Disposable {
       await this.restoreEverything(current);
       current = this.stamp(unlockedState());
       await this.store.write(current);
+    }
+    if (needsLockResume(current)) {
+      // An earlier lock was cut off; finish it first.
+      log.warn("An earlier lock didn't finish, so AI LockDown is finishing it now.");
+      current = await this.completeLock(current, current, true);
     }
 
     if (current.locked) {
@@ -251,38 +279,17 @@ export class LockController implements vscode.Disposable {
       blockTerminal: config.blockTerminalTools,
       extraCommands: [...config.extraTerminalCommands],
       restorePending: false,
+      lockPending: true,
       updatedAt: 0,
       updatedBy: "",
     });
 
     // The old values are saved before anything changes, so an unlock can always put them back.
+    // "lockPending" stays on until every change below is done, so a lock that gets cut off can be finished.
     await this.store.write(state);
     this.state = state;
 
-    const problems: string[] = [];
-    const failed = await writeLocked(state.settings, Global);
-    if (failed.length > 0) {
-      state.settings = state.settings.filter((change) => !failed.some((item) => item.key === change.key));
-      problems.push(...failed.map((item) => item.key));
-    }
-    if (state.allowList !== null) {
-      try {
-        await writeAllowList(state.allowList.written);
-        log.info(`Blocked ${plural(state.blocked.length, "extension rule")} in extensions.allowed (${plural(state.installedBlocked.length, "installed extension")}).`);
-        if (!deepEqual(effectiveAllowList(), state.allowList.written)) {
-          log.warn("VS Code uses a different allowed-extensions list (probably set by an organization), so AI extensions may not be blocked.");
-        }
-      } catch (error) {
-        log.warn(`Couldn't change extensions.allowed: ${errorText(error)}`);
-        problems.push(ALLOWED_EXTENSIONS_SETTING);
-        state.allowList = null;
-        state.blocked = [];
-        state.installedBlocked = [];
-      }
-    }
-    const saved = this.stamp(state);
-    await this.store.write(saved);
-    await this.applyLocal(saved, current);
+    const saved = await this.completeLock(state, current, false, problems);
     log.info(`Locked AI tools${until === null ? "" : ` until ${new Date(until).toISOString()}`} (${saved.reason}).`);
 
     if (problems.length > 0) {
@@ -300,6 +307,70 @@ export class LockController implements vscode.Disposable {
       dialogs.flash(until === null ? "$(lock) AI tools locked" : `$(lock) AI tools locked until ${clockTime(until)}`);
     }
     return "locked";
+  }
+
+  /**
+   * Applies a lock that is saved as "pending": ordinary settings, extensions.allowed,
+   * the terminal guard and workspace settings, then the settings that make VS Code
+   * restart its extension host, then marks the lock complete. If that restart
+   * stops this extension part-way, the next start calls this again with
+   * `resuming` set. Everything here only writes what is still missing, so it can
+   * run more than once. Returns the final saved state.
+   */
+  private async completeLock(pending: LockState, previous: LockState, resuming: boolean, problems: string[] = []): Promise<LockState> {
+    const state: LockState = { ...pending, settings: [...pending.settings] };
+    const { normal, restart } = splitRestart(state.settings);
+    const dropSettings = (failed: { key: string }[]): void => {
+      if (failed.length > 0) {
+        state.settings = state.settings.filter((change) => !failed.some((item) => item.key === change.key));
+        problems.push(...failed.map((item) => item.key));
+      }
+    };
+
+    dropSettings(await writeLocked(normal, Global));
+    if (state.allowList !== null) {
+      try {
+        if (resuming) {
+          // The list may be half done, or still the user's own, so add only what is missing.
+          const merged = mergeBlocks(state.allowList, readAllowList(), state.blocked.map((entry) => entry.id));
+          if (merged.changed) {
+            await writeAllowList(merged.value);
+            log.info("Finished blocking extensions in extensions.allowed.");
+          }
+          state.allowList = merged.change;
+        } else {
+          await writeAllowList(state.allowList.written);
+          log.info(`Blocked ${plural(state.blocked.length, "extension rule")} in extensions.allowed (${plural(state.installedBlocked.length, "installed extension")}).`);
+        }
+        if (!deepEqual(effectiveAllowList(), state.allowList.written)) {
+          log.warn("VS Code uses a different allowed-extensions list (probably set by an organization), so AI extensions may not be blocked.");
+        }
+      } catch (error) {
+        log.warn(`Couldn't change extensions.allowed: ${errorText(error)}`);
+        problems.push(ALLOWED_EXTENSIONS_SETTING);
+        state.allowList = null;
+        state.blocked = [];
+        state.installedBlocked = [];
+      }
+    }
+    // Everything except the restart-causing settings is now recorded, so a restart from here on loses nothing.
+    const recorded = this.stamp(state);
+    await this.store.write(recorded);
+    await this.applyLocal(recorded, previous);
+
+    // These make VS Code restart its extension host, so they go last.
+    const failedLate = await writeLocked(restart, Global);
+    dropSettings(failedLate);
+    const done = this.stamp({ ...state, lockPending: false });
+    await this.store.write(done);
+    await this.applyLocal(done, recorded);
+    if (resuming) {
+      log.info("Finished the lock.");
+      if (problems.length > 0) {
+        log.warn(`These settings couldn't be changed: ${problems.join(", ")}.`);
+      }
+    }
+    return done;
   }
 
   /** Blocks more extensions during the current lock. False when there's no lock that blocks extensions. */
@@ -353,6 +424,24 @@ export class LockController implements vscode.Disposable {
     return undefined;
   }
 
+  /**
+   * The early-unlock rule and the "Are you sure?" box. Returns what unlock()
+   * should answer if it must stop here, or undefined to go ahead.
+   */
+  private async askBeforeUnlock(saved: LockState, options: UnlockOptions): Promise<"refused" | "cancelled" | undefined> {
+    const refusal = this.earlyUnlockRefusal(saved);
+    if (refusal !== undefined) {
+      if (options.quiet !== true) {
+        void dialogs.warn(refusal);
+      }
+      return "refused";
+    }
+    if (readConfig().confirmUnlock && !(await dialogs.confirm("Unlock AI tools?", "Your AI tools will turn back on.", "Unlock"))) {
+      return "cancelled";
+    }
+    return undefined;
+  }
+
   async unlock(options: UnlockOptions = {}): Promise<UnlockOutcome> {
     if (options.force !== true) {
       const saved = await this.store.read();
@@ -360,15 +449,9 @@ export class LockController implements vscode.Disposable {
         await this.exclusive(() => this.catchUp(saved));
         return "notLocked";
       }
-      const refusal = this.earlyUnlockRefusal(saved);
-      if (refusal !== undefined) {
-        if (options.quiet !== true) {
-          void dialogs.warn(refusal);
-        }
-        return "refused";
-      }
-      if (readConfig().confirmUnlock && !(await dialogs.confirm("Unlock AI tools?", "Your AI tools will turn back on.", "Unlock"))) {
-        return "cancelled";
+      const stopped = await this.askBeforeUnlock(saved, options);
+      if (stopped !== undefined) {
+        return stopped;
       }
     }
     return this.exclusive(() => this.store.whileBusy(() => this.unlockNow(options)));
@@ -408,13 +491,22 @@ export class LockController implements vscode.Disposable {
     return "unlocked";
   }
 
-  /** Puts back everything a lock changed. Returns the settings that couldn't be put back. */
+  /**
+   * Puts back everything a lock changed. Returns the settings that couldn't be put back.
+   * The settings that make VS Code restart its extension host come last, so a
+   * restart there leaves nothing undone (the unlock is finished at the next start).
+   */
   private async restoreEverything(state: LockState): Promise<string[]> {
-    const result = await restoreValues(state.settings, Global);
+    const { normal, restart } = splitRestart(state.settings);
+    const result = await restoreValues(normal, Global);
     const problems = [...result.failed];
     if (state.allowList !== null) {
-      const decision = restoreAllowList(state.allowList, readAllowList());
-      if (decision.action === "skip") {
+      const currentList = readAllowList();
+      const decision = restoreAllowList(state.allowList, currentList);
+      if (deepEqual(currentList, state.allowList.had ? state.allowList.previous : undefined)) {
+        // Already back as it was (an unlock that was cut off got this far, or the lock never reached it).
+        log.info("extensions.allowed is already back as it was.");
+      } else if (decision.action === "skip") {
         log.info("Left extensions.allowed as it is: it was replaced during the lock.");
       } else {
         try {
@@ -427,6 +519,8 @@ export class LockController implements vscode.Disposable {
       }
     }
     await this.restoreWorkspaceOverrides();
+    const late = await restoreValues(restart, Global);
+    problems.push(...late.failed);
     return problems;
   }
 
@@ -567,7 +661,14 @@ export class LockController implements vscode.Disposable {
       await this.catchUp(state);
       return;
     }
-    const switched = await enforceUserSettings(state.settings);
+    if (needsLockResume(state)) {
+      // The window that was locking has stopped; finish its lock.
+      log.warn("A lock didn't finish, so AI LockDown is finishing it now.");
+      await this.completeLock(state, this.state, true);
+      return;
+    }
+    const { normal, restart } = splitRestart(state.settings);
+    const switched = await enforceUserSettings(normal);
     let next = state;
     if (state.allowList !== null) {
       const merged = mergeBlocks(state.allowList, readAllowList(), state.blocked.map((entry) => entry.id));
@@ -589,6 +690,8 @@ export class LockController implements vscode.Disposable {
     } else {
       await this.applyLocal(next, this.state);
     }
+    // Settings that make VS Code restart its extension host go last.
+    switched.push(...(await enforceUserSettings(restart)));
     if (switched.length > 0) {
       log.info(`Switched back while locked: ${switched.join(", ")}.`);
       const now = Date.now();

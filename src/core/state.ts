@@ -47,6 +47,12 @@ export interface LockState {
   extraCommands: string[];
   /** True while an unlock is putting settings back (or if it was cut off). */
   restorePending: boolean;
+  /**
+   * True while a lock is still being applied (or if it was cut off, for example
+   * because VS Code restarted its extension host). The next start finishes it.
+   * Older state files don't have this field and read as false.
+   */
+  lockPending: boolean;
   /** When this file was last written, and by which VS Code window. */
   updatedAt: number;
   updatedBy: string;
@@ -69,6 +75,7 @@ export function unlockedState(): LockState {
     blockTerminal: false,
     extraCommands: [],
     restorePending: false,
+    lockPending: false,
     updatedAt: 0,
     updatedBy: "",
   };
@@ -112,7 +119,11 @@ export function parseState(text: string): LockState | undefined {
   if (!isPlainObject(data) || data.version !== STATE_VERSION) {
     return undefined;
   }
+  if (data.lockPending === undefined) {
+    data.lockPending = false;
+  }
   const valid =
+    typeof data.lockPending === "boolean" &&
     typeof data.locked === "boolean" &&
     isString(data.lockId) &&
     isNumber(data.lockedAt) &&
@@ -138,6 +149,11 @@ export function parseState(text: string): LockState | undefined {
 /** The state as text for the state file. */
 export function serializeState(state: LockState): string {
   return `${JSON.stringify(state, null, 2)}\n`;
+}
+
+/** True when a lock was started but not finished, so the next start should finish it. */
+export function needsLockResume(state: LockState): boolean {
+  return state.locked && state.lockPending && !state.restorePending;
 }
 
 /** True when two saved states describe the same moment (nothing new to react to). */

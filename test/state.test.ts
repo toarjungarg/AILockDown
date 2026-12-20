@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planAllowList } from "../src/core/allowList";
 import { planSetting } from "../src/core/settingsPlan";
-import { type LockState, newLockId, parseState, sameVersion, serializeState, unlockedState } from "../src/core/state";
+import { type LockState, needsLockResume, newLockId, parseState, sameVersion, serializeState, unlockedState } from "../src/core/state";
 
 const lockedState = (): LockState => ({
   ...unlockedState(),
@@ -55,4 +55,25 @@ test("state: a version check spots changes from another window", () => {
 test("state: lock IDs are new every time", () => {
   const ids = new Set(Array.from({ length: 50 }, () => newLockId()));
   assert.equal(ids.size, 50);
+});
+
+test("state: an old state file without lockPending still reads, as a finished lock", () => {
+  const { lockPending: _removed, ...old } = lockedState();
+  const parsed = parseState(JSON.stringify(old));
+  assert.notEqual(parsed, undefined);
+  assert.equal(parsed?.lockPending, false);
+  assert.equal(parsed?.locked, true);
+  assert.equal(parseState(JSON.stringify(lockedState()))?.lockPending, false);
+  assert.equal(parseState(JSON.stringify({ ...lockedState(), lockPending: true }))?.lockPending, true);
+  assert.equal(parseState(JSON.stringify({ ...lockedState(), lockPending: "yes" })), undefined);
+});
+
+test("state: only a locked, unfinished lock is resumed", () => {
+  const locked = lockedState();
+  assert.equal(needsLockResume({ ...locked, lockPending: true }), true);
+  assert.equal(needsLockResume(locked), false);
+  assert.equal(needsLockResume(unlockedState()), false);
+  assert.equal(needsLockResume({ ...unlockedState(), lockPending: true }), false);
+  // An unlock that was cut off is finished first, not the lock.
+  assert.equal(needsLockResume({ ...locked, lockPending: true, restorePending: true }), false);
 });

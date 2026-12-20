@@ -242,6 +242,18 @@ async function mainPhase(rec: Recorder): Promise<void> {
     check(state.blocked.some((entry) => entry.id === "fakeai.ghostwriter" && entry.why === "detected"), "The saved state does not list the ghostwriter as detected.");
   });
 
+  await rec.step("a finished lock has every setting applied and is not marked pending", () => {
+    const state = readStateFile();
+    check(state.locked && !state.lockPending, "The state file still says the lock is pending.");
+    check(state.settings.length > 0, "The state lists no settings.");
+    for (const change of state.settings) {
+      check(deepEqual(globalValue(change.key), change.locked), `${change.key} is ${JSON.stringify(globalValue(change.key))}, not its locked value.`);
+    }
+    for (const key of ["chat.agent.enabled", "chat.copilotCliCommand.enabled", "editor.inlineSuggest.enabled"].filter(isKnown)) {
+      check(state.settings.some((change) => change.key === key), `${key} is not in the saved state.`);
+    }
+  });
+
   await rec.step("the status bar says locked and the restart prompt names the running extensions", async () => {
     check(api.statusBar.text === "$(lock) AI locked", `Status bar text is "${api.statusBar.text}".`);
     await waitFor(() => stub.find("info", "Fake Ghostwriter", lockMark).length > 0, 5000, "the restart prompt");
@@ -499,6 +511,17 @@ async function mainPhase(rec: Recorder): Promise<void> {
     checkSnapshotRestored();
   });
 
+  await rec.step("pressing toggle twice quickly locks, then unlocks", async () => {
+    try {
+      const both = await Promise.all([api.controller.toggle(), api.controller.toggle()]);
+      check(both[0] === "locked" && both[1] === "unlocked", `The two toggles returned "${both.join('", "')}".`);
+      check(!api.controller.locked && !readStateFile().locked, "The second toggle did not unlock.");
+    } finally {
+      await ensureUnlocked();
+    }
+    checkSnapshotRestored();
+  });
+
   await rec.step("the lock and unlock commands work", async () => {
     await vscode.commands.executeCommand("aiLockdown.lock");
     check(api.controller.locked, "The lock command did not lock.");
@@ -708,6 +731,34 @@ async function mainPhase(rec: Recorder): Promise<void> {
       check(outcome === "unlocked", `unlock() returned "${outcome}".`);
       const state = readStateFile();
       check(!state.locked && !state.restorePending, "The state file does not say unlocked.");
+    } finally {
+      await ensureUnlocked();
+    }
+    checkSnapshotRestored();
+  });
+
+  await rec.step("an unfinished lock is finished when the window starts (init)", async () => {
+    try {
+      await api.controller.lock({ quiet: true });
+      const saved = await api.store.read();
+      check(saved.locked && !saved.lockPending, "There is no finished lock to cut off.");
+      // Undo what the lock applied and mark it pending, as if VS Code had restarted its extensions mid-lock.
+      await setUser("chat.disableAIFeatures", undefined);
+      await setUser("chat.agent.enabled", true);
+      await setUser("editor.inlineSuggest.enabled", undefined);
+      await setUser("extensions.allowed", ORIGINAL_ALLOWED);
+      await api.store.write({ ...saved, lockPending: true, updatedAt: Date.now(), updatedBy: "cut-off-test" });
+      await api.controller.init();
+      check(api.controller.locked, "The controller is not locked after finishing the lock.");
+      const state = readStateFile();
+      check(state.locked && !state.lockPending, "The state file still says the lock is pending.");
+      check(globalValue("chat.disableAIFeatures") === true, "chat.disableAIFeatures was not applied.");
+      check(globalValue("chat.agent.enabled") === false, "chat.agent.enabled was not applied.");
+      check(globalValue("editor.inlineSuggest.enabled") === false, "editor.inlineSuggest.enabled was not applied.");
+      const allowed = globalValue("extensions.allowed") as Record<string, unknown> | undefined;
+      check(allowed?.["github.copilot"] === false && allowed["fakeai.ghostwriter"] === false && allowed["plainco.formatter"] === true, "extensions.allowed was not blocked again.");
+      check(api.guard.isActive, "The terminal guard is not active.");
+      check((await api.controller.unlock({ quiet: true })) === "unlocked", "unlock() did not unlock.");
     } finally {
       await ensureUnlocked();
     }
