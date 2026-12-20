@@ -164,14 +164,17 @@ export function commandName(word: string): string {
   return name.toLowerCase().replace(/\.(exe|cmd|bat|ps1|com)$/, "");
 }
 
-/** A package name without its version or extras ("pkg@1.2" and "pkg==1.2" give "pkg"). */
+/** A package name without its version or extras ("pkg@1.2", "pkg==1.2" and "pkg [extra]" give "pkg"). */
 export function normalizePackage(word: string): string {
   let name = word.trim().toLowerCase().replace(/^(npm|jsr|pypi):/, "");
   const at = name.indexOf("@", name.startsWith("@") ? 1 : 0);
   if (at > 0) {
     name = name.slice(0, at);
   }
-  return name.replace(/\[.*$/, "").replace(/\s*(===|==|>=|<=|~=|!=|>|<).*$/, "");
+  // Cut at the first "[" or version operator, then drop the spaces before it. One pass over the
+  // text (a pattern like /\s*(==|>=).*$/ gets much slower as the text gets longer).
+  const cut = name.search(/\[|===|==|>=|<=|~=|!=|>|</);
+  return (cut === -1 ? name : name.slice(0, cut)).trim();
 }
 
 /** Index of the word that is the command itself, after assignments and wrappers (-1 if none). */

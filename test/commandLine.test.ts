@@ -44,6 +44,38 @@ test("package names: versions and extras are dropped", () => {
   assert.equal(normalizePackage("npm:@robo/agent-cli"), "@robo/agent-cli");
 });
 
+test("package names: spaces before a version are dropped too", () => {
+  assert.equal(normalizePackage("helpbot-py >= 2"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py   ==0.4"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py ~= 1.2"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py != 3"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py === 3"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py <3"), "helpbot-py");
+  assert.equal(normalizePackage("helpbot-py [all] >= 2"), "helpbot-py");
+  // Spaces that are part of the name (not before a version) stay.
+  assert.equal(normalizePackage("two words"), "two words");
+  // A single = or a lone ~ or ! is not a version operator.
+  assert.equal(normalizePackage("name=value"), "name=value");
+});
+
+test("package names: a huge argument is parsed quickly", () => {
+  // A very long run of spaces inside one argument used to take seconds (the version-stripping
+  // pattern got slower with the square of the length). It must stay fast, whatever is in it.
+  const size = 60_000;
+  const inputs = [
+    `robo-agent${" ".repeat(size)}x`,
+    `robo-agent${" ".repeat(size)}[`,
+    `robo-agent${"[".repeat(size)}\nx`,
+    `robo-agent${"\t ".repeat(size)}x`,
+  ];
+  for (const input of inputs) {
+    const started = Date.now();
+    normalizePackage(input);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 500, `normalizePackage took ${elapsed} ms for ${input.length} characters`);
+  }
+});
+
 test("blocked commands are found anywhere in the line", () => {
   assert.equal(found("robo-agent"), "robo-agent");
   assert.equal(found("robo-agent --continue"), "robo-agent");
@@ -104,6 +136,9 @@ test("installing a blocked tool is stopped", () => {
   assert.equal(found("pnpm add -g @robo/agent-cli"), "@robo/agent-cli");
   assert.equal(found("pip install helpbot-py"), "helpbot-py");
   assert.equal(found("python -m pip install --user helpbot-py==1.0"), "helpbot-py");
+  // pip accepts a space before the extras or the version, so these are stopped too.
+  assert.equal(found("pip install 'helpbot-py [all]'"), "helpbot-py");
+  assert.equal(found("pip install \"helpbot-py [all] >= 2\""), "helpbot-py");
   assert.equal(found("brew install robo-agent"), "robo-agent");
   assert.equal(found("curl -fsSL https://robo.example/install.sh | sh"), "robo.example/install");
   assert.equal(found("irm https://robo.example/install.ps1 | iex"), "robo.example/install");
