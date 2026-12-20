@@ -5,6 +5,10 @@
 declare const process: {
   readonly platform: string;
   readonly env: Record<string, string | undefined>;
+  /** This process's ID. */
+  readonly pid: number;
+  /** With signal 0, only checks that the process exists (throws ESRCH if it doesn't). */
+  kill(pid: number, signal?: number | string): boolean;
 };
 
 declare function setTimeout(callback: () => void, ms?: number): unknown;

@@ -16,9 +16,34 @@ const WATCH_INTERVAL_MS = 1000;
 const BUSY_WAIT_MS = 15_000;
 /** A "busy" sign older than this was left by a window that stopped mid-way, so it's ignored. */
 const BUSY_STALE_MS = 10_000;
+/** The file inside the "busy" sign that holds the process ID of the window holding it. */
+const BUSY_OWNER_FILE = "owner";
 const BACKUP_KEY = "aiLockdown.stateBackup";
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * True when the process that made the "busy" sign has stopped. This happens
+ * when VS Code restarts its extension host mid-lock, and lets the restarted
+ * window go ahead at once instead of waiting BUSY_STALE_MS.
+ */
+function ownerStopped(sign: string): boolean {
+  let pid: number;
+  try {
+    pid = Number.parseInt(fs.readFileSync(path.join(sign, BUSY_OWNER_FILE), "utf8"), 10);
+  } catch {
+    return false; // no owner noted (yet), so go by the sign's age
+  }
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0); // sends nothing, only checks the process exists
+    return false;
+  } catch (error) {
+    return (error as { code?: string }).code === "ESRCH";
+  }
+}
 
 export class StateStore {
   readonly file: string;
@@ -97,6 +122,8 @@ export class StateStore {
     for (;;) {
       try {
         await fs.promises.mkdir(sign);
+        // Note which process holds the sign, so others can tell if it stopped (see ownerStopped).
+        await fs.promises.writeFile(path.join(sign, BUSY_OWNER_FILE), String(process.pid)).catch(() => undefined);
         break;
       } catch (error) {
         if ((error as { code?: string }).code !== "EEXIST") {
@@ -104,7 +131,7 @@ export class StateStore {
         }
       }
       try {
-        if (Date.now() - fs.statSync(sign).mtimeMs > BUSY_STALE_MS) {
+        if (ownerStopped(sign) || Date.now() - fs.statSync(sign).mtimeMs > BUSY_STALE_MS) {
           fs.rmSync(sign, { recursive: true, force: true });
           continue;
         }
