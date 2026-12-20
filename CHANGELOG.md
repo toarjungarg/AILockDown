@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: a lock could stop partway. Turning off VS Code's built-in AI makes VS Code restart its extensions, which cut the lock off before inline suggestions and AI extensions were locked. That setting is now changed last, and a lock that gets cut off is finished as soon as AI LockDown starts again.
+- Fixed: pressing the toggle twice quickly could lock twice instead of locking and then unlocking.
+- Fixed: after VS Code restarted its extensions, locking or unlocking could wait about 10 seconds before it started.
+
 ## 1.0.0
 
 First version.
