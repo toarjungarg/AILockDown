@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Fixed: a folder you opened could change AI LockDown's settings through its own settings file (for example turn on locking when it opens, or add blocked extensions and terminal commands), even before you trusted the folder. VS Code now ignores a folder's AI LockDown settings until you trust it.
+- Fixed: the terminal guard didn't recognise a package written with a space before its extras or version, like `pip install "name [extra]"`.
+- Fixed: a very long argument with lots of spaces in it could make the terminal guard pause for several seconds.
+
 ## 1.0.1
 
 - Fixed: a lock could stop partway. Turning off VS Code's built-in AI makes VS Code restart its extensions, which cut the lock off before inline suggestions and AI extensions were locked. That setting is now changed last, and a lock that gets cut off is finished as soon as AI LockDown starts again.
