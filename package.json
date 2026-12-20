@@ -2,7 +2,7 @@
   "name": "ailockdown",
   "displayName": "AI LockDown",
   "description": "Lock down every AI tool in VS Code with one toggle: built-in AI, AI extensions, inline suggestions and AI terminal tools. Unlock it just as fast when you're done. Everything runs locally.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "publisher": "toarjungarg",
   "repository": {
     "type": "git",
@@ -42,7 +42,22 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "In a folder you haven't trusted, VS Code ignores that folder's own AI LockDown settings, so the folder can't lock your AI tools or change what gets blocked. Your own settings still apply.",
+      "restrictedConfigurations": [
+        "aiLockdown.blockBuiltInAI",
+        "aiLockdown.blockInlineSuggestions",
+        "aiLockdown.blockExtensions",
+        "aiLockdown.detectAIExtensions",
+        "aiLockdown.blockTerminalTools",
+        "aiLockdown.restartExtensions",
+        "aiLockdown.allowEarlyUnlock",
+        "aiLockdown.confirmUnlock",
+        "aiLockdown.lockWhenOpened",
+        "aiLockdown.extraExtensions",
+        "aiLockdown.allowedExtensions",
+        "aiLockdown.extraTerminalCommands"
+      ]
     },
     "virtualWorkspaces": true
   },
@@ -191,7 +206,7 @@
           "default": false,
           "order": 9,
           "scope": "resource",
-          "markdownDescription": "Lock AI tools automatically when this folder opens. Turn it on in a folder's workspace settings (like an assignments folder) with the **AI LockDown: Lock Whenever This Workspace Opens** command. Turned on in user settings, it locks every time VS Code opens."
+          "markdownDescription": "Lock AI tools automatically when this folder opens. Turn it on in a folder's workspace settings (like an assignments folder) with the **AI LockDown: Lock Whenever This Workspace Opens** command. Turned on in user settings, it locks every time VS Code opens. A folder's own value only counts once you trust the folder."
         },
         "aiLockdown.extraExtensions": {
           "type": "array",

@@ -131,6 +131,11 @@ export async function toggleWorkspaceAutoLock(): Promise<void> {
     void dialogs.info("Open a folder first: this setting is saved in the folder's own settings.");
     return;
   }
+  if (!vscode.workspace.isTrusted) {
+    // VS Code ignores a folder's AI LockDown settings until the folder is trusted (see "capabilities" in package.json).
+    void dialogs.info("This folder isn't trusted, so VS Code ignores its AI LockDown settings. Trust the folder first, then run this command again.");
+    return;
+  }
   const settings = vscode.workspace.getConfiguration(SECTION);
   const isOn = settings.inspect<boolean>("lockWhenOpened")?.workspaceValue === true;
   await settings.update("lockWhenOpened", isOn ? undefined : true, vscode.ConfigurationTarget.Workspace);

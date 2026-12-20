@@ -2,10 +2,12 @@
 // Mac, using a separate throwaway profile in workspace/vscode-test/, so your
 // own settings and extensions are never touched. Nothing is downloaded.
 //
-//   node scripts/test-vscode.mjs             three VS Code launches:
-//       main     lock, unlock, timers, terminal, commands (ends locked)
-//       restart  blocked extensions must not load at all; then unlock
-//       after    the extensions are back; settings files are exactly as before
+//   node scripts/test-vscode.mjs             five VS Code launches:
+//       main       lock, unlock, timers, terminal, commands (ends locked)
+//       restart    blocked extensions must not load at all; then unlock
+//       after      the extensions are back; settings files are exactly as before
+//       untrusted  a folder that isn't trusted can't change AI LockDown's settings (test/vscode/trust.ts)
+//       trusted    the same folder, trusted: its settings count (the control for "untrusted")
 //   node scripts/test-vscode.mjs --packaged  installs the built .vsix and runs a short check
 //
 // Made-up extensions stand in for AI tools, so no real AI extension is needed.
@@ -62,6 +64,32 @@ const userSettings = packaged
     };
 const workspaceSettings = { "editor.inlineSuggest.enabled": true };
 
+// The "untrusted" and "trusted" phases (test/vscode/trust.ts) open a folder whose own settings
+// file sets EVERY AI LockDown setting to something other than its default, with lockWhenOpened on.
+// The phase checks that every aiLockdown.* setting in package.json is in this list.
+const hostileFolderSettings = {
+  "aiLockdown.blockBuiltInAI": false,
+  "aiLockdown.blockInlineSuggestions": false,
+  "aiLockdown.blockExtensions": false,
+  "aiLockdown.detectAIExtensions": false,
+  "aiLockdown.blockTerminalTools": false,
+  "aiLockdown.restartExtensions": "never",
+  "aiLockdown.allowEarlyUnlock": false,
+  "aiLockdown.confirmUnlock": true,
+  "aiLockdown.lockWhenOpened": true,
+  "aiLockdown.extraExtensions": ["fakeco.victim"],
+  "aiLockdown.allowedExtensions": ["fakeai.helper"],
+  "aiLockdown.extraTerminalCommands": ["git"],
+};
+// Short folder names on purpose (see the note on the profile folder above).
+const trustProject = join(profile, "tp");
+const trustSettingsOn = {
+  ...quietSettings,
+  "security.workspace.trust.enabled": true, // the test profile's other phases switch it off
+  "security.workspace.trust.startupPrompt": "never", // no "Do you trust this folder?" box: the folder just stays untrusted
+  "security.workspace.trust.banner": "never",
+};
+
 // Made-up extensions: three look like AI tools (one of them is on the "never block" list),
 // one is an everyday formatter (it adds a tool for Copilot, which must not count as AI),
 // and one is blocked only because the settings name it.
@@ -96,6 +124,12 @@ rmSync(profile, { recursive: true, force: true });
 writeJson(join(userData, "User", "settings.json"), userSettings);
 writeJson(join(project, ".vscode", "settings.json"), workspaceSettings);
 writeFileSync(join(project, "lab.c"), "// A made-up lab file\nint main(void) { return 0; }\n");
+if (!packaged) {
+  writeJson(join(trustProject, ".vscode", "settings.json"), hostileFolderSettings);
+  writeFileSync(join(trustProject, "lab.c"), "// A made-up lab file\nint main(void) { return 0; }\n");
+  writeJson(join(profile, "tu", "User", "settings.json"), trustSettingsOn); // user data for the "untrusted" phase
+  writeJson(join(profile, "tt", "User", "settings.json"), quietSettings); // user data for the "trusted" phase (trust is off)
+}
 
 const entries = [];
 for (const fake of fakes) {
@@ -146,16 +180,18 @@ if (packaged) {
 writeJson(join(extensionsDir, "extensions.json"), entries);
 
 // 2. Launch VS Code once per phase and collect the results.
-function launch(phase) {
+// `spec` changes what a phase opens: the folder, VS Code's user data, the extensions folder, the
+// test file, and whether Workspace Trust is switched off. Left out, a phase uses the main profile.
+function launch(phase, spec = {}) {
   const resultsFile = join(profile, `results-${phase}.json`);
   rmSync(resultsFile, { force: true });
   const args = [
-    project,
+    spec.project ?? project,
     `--extensionDevelopmentPath=${developmentPath}`,
-    `--extensionTestsPath=${testsPath}`,
-    `--user-data-dir=${userData}`,
-    `--extensions-dir=${extensionsDir}`,
-    "--disable-workspace-trust",
+    `--extensionTestsPath=${spec.testsPath ?? testsPath}`,
+    `--user-data-dir=${spec.userData ?? userData}`,
+    `--extensions-dir=${spec.extensionsDir ?? extensionsDir}`,
+    ...(spec.trustOff === false ? [] : ["--disable-workspace-trust"]),
     "--disable-telemetry",
     "--disable-updates",
     "--skip-welcome",
@@ -191,9 +227,23 @@ function launch(phase) {
   });
 }
 
+// The Workspace Trust phases open their own folder with their own user data and an empty extensions folder.
+const trustTests = join(root, "out", "test", "vscode", "trust.js");
+const phases = packaged
+  ? [{ name: "packaged" }]
+  : [
+      { name: "main" },
+      { name: "restart" },
+      { name: "after" },
+      { name: "untrusted", spec: { project: trustProject, userData: join(profile, "tu"), extensionsDir: join(profile, "te"), testsPath: trustTests, trustOff: false } },
+      { name: "trusted", spec: { project: trustProject, userData: join(profile, "tt"), extensionsDir: join(profile, "te"), testsPath: trustTests, trustOff: true } },
+    ];
+
+// `--only=untrusted` runs just that phase (for trying one phase without the other four).
+const only = process.argv.find((argument) => argument.startsWith("--only="))?.slice("--only=".length);
 const all = [];
-for (const phase of packaged ? ["packaged"] : ["main", "restart", "after"]) {
-  const results = await launch(phase);
+for (const { name: phase, spec } of phases.filter((item) => only === undefined || item.name === only)) {
+  const results = await launch(phase, spec);
   all.push(...(results.length === 0 ? [{ name: `${phase}: VS Code ran the tests`, ok: false }] : results));
 }
 
