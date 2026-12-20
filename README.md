@@ -10,14 +10,7 @@ It's a focus tool. See "Limitations" below for what that means.
 
 ## What it locks
 
-**VS Code's built-in AI.** While locked, AI LockDown sets these settings:
-
-- `chat.disableAIFeatures` to `true` (chat, agents and the built-in Copilot features)
-- `chat.agent.enabled` to `false`
-- `chat.copilotCliCommand.enabled` to `false` (the `copilot` command in terminals)
-- `workbench.settings.showAISearchToggle` to `false`
-
-If your version of VS Code doesn't have one of these settings, it's skipped. Controlled by `aiLockdown.blockBuiltInAI`.
+**VS Code's built-in AI.** While locked, AI LockDown turns off VS Code's own AI features: chat, agents, the built-in Copilot features, the `copilot` command in terminals and the AI search toggle in the Settings editor. If your version of VS Code doesn't have one of the settings behind these, it's skipped. Controlled by `aiLockdown.blockBuiltInAI`.
 
 **Inline suggestions.** `editor.inlineSuggest.enabled` is set to `false`, so the grey ghost text stops showing up from every extension. Controlled by `aiLockdown.blockInlineSuggestions`.
 
@@ -68,6 +61,8 @@ Every command is in the Command Palette:
 **Confirm unlock.** Turn on `aiLockdown.confirmUnlock` to get an "Are you sure?" box before every manual unlock.
 
 **Workspace auto-lock.** Run **Lock Whenever This Workspace Opens** inside a folder (like an assignments folder) and AI tools lock every time that folder opens. It's saved in that folder's own settings. If you set `aiLockdown.lockWhenOpened` in your user settings instead, it locks every time VS Code opens.
+
+**Folders you haven't trusted.** A folder's own settings can include AI LockDown's settings, so VS Code ignores all of them in a folder you haven't trusted (Restricted Mode) until you click Trust. Until then, a folder can't lock your AI tools, add to the blocked lists or turn off early unlock. Your own user settings always apply.
 
 ## Settings
 
