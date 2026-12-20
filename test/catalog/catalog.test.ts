@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AI_COMMANDS, AI_EXTENSIONS, AI_INSTALLER_URLS, AI_PACKAGES, AI_SETTINGS } from "../../src/catalog/aiTools";
+import { AI_COMMANDS, AI_EXTENSIONS, AI_INSTALLER_URLS, AI_PACKAGES, AI_SETTINGS, RESTART_SETTING_KEYS } from "../../src/catalog/aiTools";
 import { findAiCommand } from "../../src/core/commandLine";
 import { isSafeCommandName } from "../../src/core/shims";
 import { buildTerminalRules, shimCommands, terminalCommandCount, toolName } from "../../src/core/terminalRules";
@@ -105,4 +105,11 @@ test("catalog: the user's extra commands are caught too", () => {
   const extra = buildTerminalRules(["my-ai-helper"]);
   assert.equal(findAiCommand("my-ai-helper --go", extra)?.found, "my-ai-helper");
   assert.equal(findAiCommand("my-ai-helper --go", rules), undefined);
+});
+
+test("catalog: the setting that restarts VS Code's extension host is marked", () => {
+  assert.ok(RESTART_SETTING_KEYS.includes("chat.disableAIFeatures"));
+  for (const key of RESTART_SETTING_KEYS) {
+    assert.ok(AI_SETTINGS.some((item) => item.key === key && item.restartsExtensionHost === true), `${key} is not marked in the catalog.`);
+  }
 });

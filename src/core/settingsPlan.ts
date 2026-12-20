@@ -43,3 +43,21 @@ export function restoreDecision(
 export function drifted(change: SettingChange, current: unknown): boolean {
   return !deepEqual(current, change.locked);
 }
+
+/**
+ * Splits changes into ordinary ones and ones that make VS Code restart its
+ * extension host. The second group has to be written after everything else,
+ * because the restart stops AI LockDown partway through.
+ */
+export function splitRestartSettings<T extends { key: string }>(changes: readonly T[], restartKeys: readonly string[]): { normal: T[]; restart: T[] } {
+  return {
+    normal: changes.filter((change) => !restartKeys.includes(change.key)),
+    restart: changes.filter((change) => restartKeys.includes(change.key)),
+  };
+}
+
+/** The same changes, with the restart-causing ones moved to the end (other order kept). */
+export function restartLast<T extends { key: string }>(changes: readonly T[], restartKeys: readonly string[]): T[] {
+  const { normal, restart } = splitRestartSettings(changes, restartKeys);
+  return [...normal, ...restart];
+}

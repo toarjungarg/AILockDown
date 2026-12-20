@@ -3,9 +3,9 @@
 // AI feature back on, that workspace value is changed too (and put back).
 
 import * as vscode from "vscode";
-import { AI_SETTINGS, type CatalogSetting } from "../catalog/aiTools";
+import { AI_SETTINGS, type CatalogSetting, RESTART_SETTING_KEYS } from "../catalog/aiTools";
 import { deepEqual } from "../core/equal";
-import { type SettingChange, drifted, planSetting, restoreDecision } from "../core/settingsPlan";
+import { type SettingChange, drifted, planSetting, restartLast, restoreDecision, splitRestartSettings } from "../core/settingsPlan";
 import { errorText, log } from "../log";
 import type { LockdownConfig } from "./config";
 
@@ -38,6 +38,11 @@ export function settingsToLock(config: LockdownConfig): CatalogSetting[] {
       (item.group === "inline" && config.blockInlineSuggestions) ||
       (item.group === "extension" && !config.blockExtensions),
   );
+}
+
+/** The changes split into ordinary ones and ones that make VS Code restart its extension host (write those last). */
+export function splitRestart(changes: readonly SettingChange[]): { normal: SettingChange[]; restart: SettingChange[] } {
+  return splitRestartSettings(changes, RESTART_SETTING_KEYS);
 }
 
 export function catalogSetting(key: string): CatalogSetting | undefined {
@@ -79,7 +84,10 @@ export function planWorkspaceOverrides(locked: readonly SettingChange[], existin
 export async function writeLocked(changes: readonly SettingChange[], level: SettingsLevel): Promise<{ key: string; error: string }[]> {
   const failed: { key: string; error: string }[] = [];
   for (let pass = 1; pass <= MAX_WRITE_PASSES; pass++) {
-    const pending = changes.filter((change) => !failed.some((item) => item.key === change.key) && drifted(change, valueAt(change.key, level)));
+    const pending = restartLast(
+      changes.filter((change) => !failed.some((item) => item.key === change.key) && drifted(change, valueAt(change.key, level))),
+      RESTART_SETTING_KEYS,
+    );
     if (pending.length === 0) {
       break;
     }
@@ -108,8 +116,15 @@ export async function restoreValues(
   level: SettingsLevel,
 ): Promise<{ restored: string[]; kept: string[]; failed: string[] }> {
   const result = { restored: [] as string[], kept: [] as string[], failed: [] as string[] };
-  for (const change of changes) {
-    const decision = restoreDecision(change, valueAt(change.key, level));
+  for (const change of restartLast(changes, RESTART_SETTING_KEYS)) {
+    const current = valueAt(change.key, level);
+    const decision = restoreDecision(change, current);
+    if (decision.action === "skip" && deepEqual(current, change.had ? change.previous : undefined)) {
+      // Already back as it was (an unlock that was cut off got this far, or the lock never reached it).
+      result.restored.push(change.key);
+      log.info(`${change.key} is already back as it was in ${levelName(level)}.`);
+      continue;
+    }
     if (decision.action === "skip") {
       result.kept.push(change.key);
       log.info(`Left ${change.key} as it is in ${levelName(level)}: it was changed during the lock.`);

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cloneJson, deepEqual } from "../src/core/equal";
-import { drifted, planSetting, restoreDecision } from "../src/core/settingsPlan";
+import { drifted, planSetting, restartLast, restoreDecision, splitRestartSettings } from "../src/core/settingsPlan";
 
 test("settings: an unset setting is removed again on unlock", () => {
   const change = planSetting("editor.thing", false, undefined);
@@ -38,4 +38,15 @@ test("deepEqual and cloneJson handle JSON values", () => {
   assert.equal(deepEqual("x", "x"), true);
   assert.equal(cloneJson(undefined), undefined);
   assert.deepEqual(cloneJson({ a: [1] }), { a: [1] });
+});
+
+test("settings: settings that restart the extension host are moved to the end", () => {
+  const changes = [{ key: "a" }, { key: "restarts" }, { key: "b" }, { key: "also.restarts" }, { key: "c" }];
+  const restartKeys = ["restarts", "also.restarts"];
+  assert.deepEqual(restartLast(changes, restartKeys).map((item) => item.key), ["a", "b", "c", "restarts", "also.restarts"]);
+  const split = splitRestartSettings(changes, restartKeys);
+  assert.deepEqual(split.normal.map((item) => item.key), ["a", "b", "c"]);
+  assert.deepEqual(split.restart.map((item) => item.key), ["restarts", "also.restarts"]);
+  assert.deepEqual(restartLast(changes, []).map((item) => item.key), ["a", "restarts", "b", "also.restarts", "c"]);
+  assert.deepEqual(restartLast([], restartKeys), []);
 });

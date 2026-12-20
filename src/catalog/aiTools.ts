@@ -164,10 +164,15 @@ export interface CatalogSetting {
   group: "builtIn" | "inline" | "extension";
   /** A workspace's own settings can override it (true for everything but app-wide settings). */
   workspace: boolean;
+  /**
+   * Changing it makes VS Code restart its extension host (so AI LockDown is
+   * stopped mid-way). Such settings are written last when locking and unlocking.
+   */
+  restartsExtensionHost?: boolean;
 }
 
 export const AI_SETTINGS: readonly CatalogSetting[] = [
-  { key: "chat.disableAIFeatures", value: true, label: "VS Code's built-in AI (chat, agents and Copilot)", group: "builtIn", workspace: true },
+  { key: "chat.disableAIFeatures", value: true, label: "VS Code's built-in AI (chat, agents and Copilot)", group: "builtIn", workspace: true, restartsExtensionHost: true },
   { key: "chat.agent.enabled", value: false, label: "Agent mode in chat", group: "builtIn", workspace: true },
   { key: "chat.copilotCliCommand.enabled", value: false, label: "The copilot command in terminals", group: "builtIn", workspace: false },
   { key: "workbench.settings.showAISearchToggle", value: false, label: "AI search in the Settings editor", group: "builtIn", workspace: true },
@@ -178,3 +183,6 @@ export const AI_SETTINGS: readonly CatalogSetting[] = [
   { key: "continue.enableTabAutocomplete", value: false, label: "Continue autocomplete", group: "extension", workspace: true },
   { key: "cody.autocomplete.enabled", value: false, label: "Cody autocomplete", group: "extension", workspace: true },
 ];
+
+/** The settings that make VS Code restart its extension host when they change. */
+export const RESTART_SETTING_KEYS: readonly string[] = AI_SETTINGS.filter((item) => item.restartsExtensionHost === true).map((item) => item.key);
