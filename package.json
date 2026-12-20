@@ -4,6 +4,10 @@
   "description": "Lock down every AI tool in VS Code with one toggle: built-in AI, AI extensions, inline suggestions and AI terminal tools. Unlock it just as fast when you're done. Everything runs locally.",
   "version": "1.0.1",
   "publisher": "toarjungarg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/toarjungarg/AILockDown"
+  },
   "icon": "media/icon.png",
   "private": true,
   "license": "MIT",

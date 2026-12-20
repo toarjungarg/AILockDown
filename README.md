@@ -6,6 +6,8 @@ It's meant for times when you want to work without AI: studying, practising for 
 
 It's a focus tool. See "Limitations" below for what that means.
 
+![Locking and unlocking AI tools from the status bar](images/lock-unlock.gif)
+
 ## What it locks
 
 **VS Code's built-in AI.** While locked, AI LockDown sets these settings:
@@ -35,6 +37,8 @@ Blocked extensions that are already running keep running until extensions restar
 
 Add your own with `aiLockdown.extraTerminalCommands`. Controlled by `aiLockdown.blockTerminalTools`.
 
+![Running a blocked AI tool in the terminal while locked](images/terminal.gif)
+
 For the full list of what's covered, run **AI LockDown: Show What's Locked**. The lists live in `src/catalog/aiTools.ts` in the extension's source.
 
 ## How to use
@@ -56,6 +60,8 @@ Every command is in the Command Palette:
 | AI LockDown: Show Log | Opens a log of everything AI LockDown changed, and when. |
 
 **Timed locks.** A timed lock unlocks itself when the time is up, even if VS Code was closed in between (it unlocks the next time VS Code opens).
+
+![Locking AI tools for 25 minutes](images/timed-lock.gif)
 
 **Early unlock.** By default you can unlock a timed lock early. Turn `aiLockdown.allowEarlyUnlock` off if you want a timed lock to hold until its time is up. The value at the moment you lock is the one that counts, so changing the setting afterwards doesn't undo a lock already running. A lock can't be made shorter either once early unlock was off when it started.
 
